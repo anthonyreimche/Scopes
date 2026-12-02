@@ -150,11 +150,16 @@ export function readPrefs(get: Getter): Prefs {
 
 // --- Preferences panel fields ---------------------------------------------------
 
+/**
+ * Hints stay clear of the section's search keywords (index.ts) that name no
+ * row: Safelight 3.2.8's search narrows a section to any row whose text holds
+ * the query, so a keyword in a hint would show that one row, not the section.
+ */
 export const SETTINGS_FIELDS: readonly SettingsField[] = [
   {
     key: "sampleSize",
     label: "Sample resolution",
-    hint: "Long edge of the frame the scopes sample after each render.",
+    hint: "Long edge of the frame sampled after each render.",
     type: "select",
     default: DEFAULT_PREFS.sampleSize,
     options: [
@@ -218,7 +223,7 @@ export const SETTINGS_FIELDS: readonly SettingsField[] = [
   {
     key: "showLevels",
     label: "Level lines",
-    hint: "0 to 100 % lines on the waveform and parade.",
+    hint: "0 to 100 % lines behind the luma and RGB traces.",
     type: "boolean",
     default: DEFAULT_PREFS.showLevels,
   },

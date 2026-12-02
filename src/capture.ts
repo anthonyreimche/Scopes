@@ -1,4 +1,4 @@
-// Frame sampler for the Scopes panels: after each settled Develop render it
+// Frame sampler for the Vectorscope panel: after each settled Develop render it
 // captures an off-screen frame through the host, reads it back at a small
 // size and publishes it to the session store. One capture runs at a time —
 // a change that arrives mid-capture or inside the throttle window coalesces
@@ -68,11 +68,14 @@ export interface SamplerDeps {
   captureFloat?(params: DevelopParams): Promise<FloatFrame | null>;
   readbackFloat?(frame: FloatFrame): Sample | null;
   publish(sample: Sample | null): void;
+  /** Calls the listener when a setting the capture reads changes, such as the sample resolution; returns the unsubscribe. */
+  watchResample?(listener: () => void): () => void;
   throttleMs?: number;
 }
 
 /**
- * Captures once per settled render. request() throttles from the start of
+ * Captures once per settled render, and again when `watchResample` fires
+ * (a setting the capture reads has changed). request() throttles from the start of
  * the last capture; a request while one is in flight, or while a timer is
  * already pending, coalesces into that one. A capture in flight when the
  * photo changes (or closes) is discarded when it resolves — its result is
@@ -174,11 +177,14 @@ export function startSampler(deps: SamplerDeps): () => void {
     }
   });
 
+  const unwatch = deps.watchResample?.(request);
+
   request();
 
   return () => {
     stopped = true;
     unsubscribe();
+    unwatch?.();
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
@@ -231,6 +237,10 @@ function startLiveSampler(): () => void {
       : undefined,
     readbackFloat: floatCapable ? readbackFloatFrame : undefined,
     publish: (sample) => store().getState().setSample(sample),
+    watchResample: (listener) =>
+      api().settings.onChange((key) => {
+        if (key === "sampleSize") listener();
+      }),
   });
 }
 

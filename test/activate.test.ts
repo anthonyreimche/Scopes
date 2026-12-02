@@ -109,13 +109,13 @@ describe("activate()", () => {
     activate(harness.api);
   });
 
-  it("registers one Scopes panel, docked right in Develop", () => {
+  it("registers one Vectorscope panel, docked right in Develop", () => {
     expect(PANEL_ID).toBe("vectorscope.panel");
     expect(harness.panels).toHaveLength(1);
 
     const panel = harness.panels[0];
     expect(panel.id).toBe("vectorscope.panel");
-    expect(panel.title).toBe("Scopes");
+    expect(panel.title).toBe("Vectorscope");
     expect(panel.defaultDock).toEqual({ module: "develop", direction: "right", order: 1.5, width: 268 });
     expect(typeof panel.component).toBe("function");
     expect(typeof panel.onReset).toBe("function");
@@ -131,13 +131,34 @@ describe("activate()", () => {
     expect(typeof slot.component).toBe("function");
   });
 
-  it("registers the Preferences rows under Scopes", () => {
+  it("registers the Preferences rows under the name core shows for the panel", () => {
     expect(harness.settings).toHaveLength(1);
 
     const contribution = harness.settings[0];
-    expect(contribution.title).toBe("Scopes");
-    expect(contribution.keywords).toEqual(["vectorscope", "waveform", "parade", "skin tone", "gamut"]);
+    expect(contribution.title).toBe("Vectorscope");
+    expect(contribution.keywords).toEqual(expect.arrayContaining(["scopes", "vectorscope", "waveform", "parade"]));
     expect(contribution.fields.map((field) => field.key)).toEqual(SETTINGS_FIELDS.map((field) => field.key));
+  });
+
+  // Safelight 3.2.8's Preferences search narrows a section to the rows whose
+  // label, hint or option labels contain the query, and only consults the
+  // keywords when no row matches. A keyword that names no row must not hide
+  // in a hint, or searching it narrows the section instead of opening it.
+  it("opens the whole section for a search keyword on 3.2.8, unless a row is named by it", () => {
+    const { fields, keywords = [] } = harness.settings[0];
+    const rowText = fields.map((field) =>
+      [field.label, field.hint ?? "", ...(field.type === "select" ? field.options.map((option) => option.label) : [])]
+        .join(" ")
+        .toLowerCase(),
+    );
+    const labels = fields.map((field) => field.label.toLowerCase());
+
+    expect(keywords).toEqual(expect.arrayContaining(["scopes", "scope"]));
+    for (const keyword of keywords) {
+      const term = keyword.toLowerCase();
+      if (labels.some((label) => label.includes(term))) continue;
+      expect(rowText.filter((text) => text.includes(term)), keyword).toEqual([]);
+    }
   });
 
   it("wires the panel's onReset to write every preference default", () => {

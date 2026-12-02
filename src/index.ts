@@ -14,6 +14,9 @@ import { initStore, store } from "./store";
 export const PANEL_ID = "vectorscope.panel";
 export const HOVER_ID = "vectorscope.hover";
 
+/** Core titles an extension's only panel with the extension's name, so the panel and its Preferences section take that name too. */
+const PANEL_TITLE = "Vectorscope";
+
 /** Places the panel between the core Histogram (order 1) and Transform (order 2) in the Develop right rail; core sorts docked panels by this. */
 const PANEL_ORDER = 1.5;
 const PANEL_WIDTH = 268;
@@ -25,7 +28,7 @@ export function activate(host: SafelightAPI): void {
 
   host.registerPanel({
     id: PANEL_ID,
-    title: "Scopes",
+    title: PANEL_TITLE,
     component: ScopesPanel,
     defaultDock: { module: "develop", direction: "right", order: PANEL_ORDER, width: PANEL_WIDTH },
     modules: ["develop"],
@@ -40,8 +43,8 @@ export function activate(host: SafelightAPI): void {
   });
 
   host.registerSettings({
-    title: "Scopes",
-    keywords: ["vectorscope", "waveform", "parade", "skin tone", "gamut"],
+    title: PANEL_TITLE,
+    keywords: ["scopes", "scope", "vectorscope", "waveform", "parade", "trace", "graticule", "skin tone", "gamut"],
     fields: [...SETTINGS_FIELDS],
   });
 }

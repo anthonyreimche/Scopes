@@ -8,7 +8,7 @@
 // wrong under that zoom.
 
 import type { ColourModel, Sample } from "./colour";
-import { luma8 } from "./colour";
+import { rec709Luma } from "./colour";
 import type { Mapping } from "./graticule";
 import { unmapPoint } from "./graticule";
 import type { OverlayRect } from "./safelight";
@@ -24,6 +24,7 @@ export interface ClientBox {
 
 const BYTE_MAX = 255;
 const PERCENT_SCALE = 100;
+const MINUS_SIGN = "−";
 
 /** Client point -> uv within `rect` (0..1 both axes), or null off the image or off a degenerate box/rect. */
 export function pointToUv(clientX: number, clientY: number, box: ClientBox, clientWidth: number, rect: OverlayRect | null): Uv | null {
@@ -40,22 +41,23 @@ export function pointToUv(clientX: number, clientY: number, box: ClientBox, clie
   return { x, y };
 }
 
-/** The RGB bytes of the sample pixel nearest `uv`, clamped to the last row/column. */
+/** The encoded RGB (1 = 255) of the sample pixel nearest `uv`, clamped to the last row/column: the floats when the sample has them, unclamped. */
 export function samplePixel(sample: Sample, uv: Uv): [number, number, number] {
-  const { data, width, height } = sample;
+  const { data, floats, width, height } = sample;
   const px = Math.max(0, Math.min(width - 1, Math.floor(uv.x * width)));
   const py = Math.max(0, Math.min(height - 1, Math.floor(uv.y * height)));
   const o = (py * width + px) * 4;
-  return [data[o], data[o + 1], data[o + 2]];
+  if (floats !== undefined) return [floats[o], floats[o + 1], floats[o + 2]];
+  return [data[o] / BYTE_MAX, data[o + 1] / BYTE_MAX, data[o + 2] / BYTE_MAX];
 }
 
-/** The hovered pixel's model-plane position and the readout text for it. */
+/** The hovered pixel's model-plane position and the readout text for it, from encoded RGB. */
 export function vectorReadout(
   model: ColourModel,
   rgb: [number, number, number],
   unit: number,
 ): { x: number; y: number; text: string } {
-  const [x, y] = model.project(...rgb);
+  const [x, y] = model.projectEncoded(...rgb);
   const t = Math.hypot(x, y) / unit;
   return { x, y, text: model.readout(x, y, t) };
 }
@@ -67,14 +69,16 @@ export function cursorReadout(model: ColourModel, px: number, py: number, mappin
   return model.readout(x, y, t);
 }
 
-/** "Y ⟨%⟩ %" for a luma trace, "R ⟨%⟩  G ⟨%⟩  B ⟨%⟩ %" for an rgb trace — percent of 255, rounded. */
+function percent(level: number): string {
+  const rounded = Math.round(PERCENT_SCALE * level);
+  return rounded < 0 ? MINUS_SIGN + String(-rounded) : String(Math.abs(rounded));
+}
+
+/** "Y ⟨%⟩ %" for a luma trace, "R ⟨%⟩  G ⟨%⟩  B ⟨%⟩ %" for an rgb trace — percent of full scale from encoded RGB, rounded, over-range as it is. */
 export function waveReadout(trace: Trace, rgb: [number, number, number]): string {
   const [r, g, b] = rgb;
   if (trace === "luma") {
-    return `Y ${Math.round(PERCENT_SCALE * luma8(r, g, b))} %`;
+    return `Y ${percent(rec709Luma(r, g, b))} %`;
   }
-  const pr = Math.round((PERCENT_SCALE * r) / BYTE_MAX);
-  const pg = Math.round((PERCENT_SCALE * g) / BYTE_MAX);
-  const pb = Math.round((PERCENT_SCALE * b) / BYTE_MAX);
-  return `R ${pr}  G ${pg}  B ${pb} %`;
+  return `R ${percent(r)}  G ${percent(g)}  B ${percent(b)} %`;
 }

@@ -9,7 +9,7 @@
 // whole frame, instead of always renormalising density to fill the scope.
 
 import type { ColourModel, Sample, TonalRange } from "./colour";
-import { angleDeg, inRange, luma8 } from "./colour";
+import { angleDeg, inRange, luma8, rec709Luma } from "./colour";
 import type { Mapping } from "./graticule";
 import { mapPoint } from "./graticule";
 
@@ -42,7 +42,7 @@ function cellIndex(ix: number, iy: number, size: number): number {
   return iy * size + ix;
 }
 
-/** Accumulates every in-range, in-gamut pixel of `sample`, projected by `model`, into a density grid. */
+/** Accumulates every in-range, in-gamut pixel of `sample`, projected by `model`, into a density grid; a float sample is read from its floats. */
 export function accumulate(
   sample: Sample,
   model: ColourModel,
@@ -50,7 +50,7 @@ export function accumulate(
   range: TonalRange,
   size: number,
 ): DensityGrid {
-  const { data, width, height } = sample;
+  const { data, floats, width, height } = sample;
   const total = width * height;
   const counts = new Uint32Array(size * size);
   const centre = size / 2;
@@ -58,12 +58,24 @@ export function accumulate(
 
   for (let i = 0; i < total; i++) {
     const o = i * 4;
-    const r = data[o];
-    const g = data[o + 1];
-    const b = data[o + 2];
-    if (range !== "all" && !inRange(luma8(r, g, b), range)) continue;
+    let x: number;
+    let y: number;
+    if (floats !== undefined) {
+      // The floats, not their 8-bit clamp: at 2x and 4x one code step spans
+      // several cells, and the bytes would plot as a lattice of dots.
+      const r = floats[o];
+      const g = floats[o + 1];
+      const b = floats[o + 2];
+      if (range !== "all" && !inRange(rec709Luma(r, g, b), range)) continue;
+      [x, y] = model.projectEncoded(r, g, b);
+    } else {
+      const r = data[o];
+      const g = data[o + 1];
+      const b = data[o + 2];
+      if (range !== "all" && !inRange(luma8(r, g, b), range)) continue;
+      [x, y] = model.project(r, g, b);
+    }
 
-    const [x, y] = model.project(r, g, b);
     const mapped = mapPoint(x, y, mapping);
     if (mapped === null) continue;
     const [px, py] = mapped;

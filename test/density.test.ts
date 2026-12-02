@@ -209,3 +209,52 @@ describe("paintDensity — colourized", () => {
     expect(painted[offset + 3]).toBe(Math.round(255 * v));
   });
 });
+
+describe("accumulate — float samples", () => {
+  /** Bytes all at one 8-bit code; the floats spread inside that code's step. */
+  function floatSample(values: Array<[number, number, number]>): Sample {
+    const data = new Uint8ClampedArray(values.length * 4);
+    const floats = new Float32Array(values.length * 4);
+    values.forEach(([r, g, b], i) => {
+      data.set([Math.round(r * 255), Math.round(g * 255), Math.round(b * 255), 255], i * 4);
+      floats.set([r, g, b, 1], i * 4);
+    });
+    return { data, floats, width: values.length, height: 1 };
+  }
+
+  it("places pixels by their floats, not their shared 8-bit code", () => {
+    const mapping: Mapping = { ...ycbcrMapping(), zoom: 4 };
+    const sample = floatSample([
+      [0.6, 0.4, 0.3],
+      [0.6 + 0.45 / 255, 0.4 - 0.45 / 255, 0.3],
+    ]);
+    expect(sample.data[0]).toBe(sample.data[4]);
+    expect(sample.data[1]).toBe(sample.data[5]);
+
+    const grid = accumulate(sample, MODELS.ycbcr, mapping, "all", SIZE);
+    const lit = Array.from(grid.counts).filter((count) => count > 0);
+    expect(lit).toEqual([1, 1]);
+  });
+
+  it("lands a float pixel where its own projection maps", () => {
+    const mapping: Mapping = { ...ycbcrMapping(), zoom: 2 };
+    const sample = floatSample([[0.52, 0.47, 0.41]]);
+    const [x, y] = MODELS.ycbcr.projectEncoded(0.52, 0.47, 0.41);
+    const mapped = mapPoint(x, y, mapping);
+    expect(mapped).not.toBeNull();
+    if (!mapped) return;
+    const [ix, iy] = cellOf(mapped[0], mapped[1]);
+    expect(accumulate(sample, MODELS.ycbcr, mapping, "all", SIZE).counts[iy * SIZE + ix]).toBe(1);
+  });
+
+  it("splits tonal ranges on the float luma, not the bytes beside it", () => {
+    const sample: Sample = {
+      data: new Uint8ClampedArray([10, 10, 10, 255]),
+      floats: new Float32Array([0.5, 0.5, 0.5, 1]),
+      width: 1,
+      height: 1,
+    };
+    expect(sum(accumulate(sample, MODELS.ycbcr, ycbcrMapping(), "mids", SIZE).counts)).toBe(1);
+    expect(sum(accumulate(sample, MODELS.ycbcr, ycbcrMapping(), "shadows", SIZE).counts)).toBe(0);
+  });
+});

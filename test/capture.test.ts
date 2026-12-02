@@ -531,3 +531,45 @@ describe("startSampler — float capture", () => {
     stop();
   });
 });
+
+describe("startSampler — resample on a settings change", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("captures again when the resample trigger fires, with no render in between", async () => {
+    const develop = fakeDevelop(baseState());
+    const rig = createCaptureRig();
+    const trigger: { fire: (() => void) | null } = { fire: null };
+
+    const stop = startSampler({
+      develop,
+      capture: rig.capture,
+      readback: () => FIXED_SAMPLE,
+      publish: () => {},
+      watchResample: (listener) => {
+        trigger.fire = listener;
+        return () => {
+          trigger.fire = null;
+        };
+      },
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rig.calls).toHaveLength(1);
+    rig.resolvers[0].resolve(fakeBitmap(2, 1));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(trigger.fire).not.toBeNull();
+    trigger.fire?.();
+    await vi.advanceTimersByTimeAsync(THROTTLE_MS);
+    expect(rig.calls).toHaveLength(2);
+
+    stop();
+    expect(trigger.fire).toBeNull();
+  });
+});

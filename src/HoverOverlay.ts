@@ -3,7 +3,7 @@
 // pointer-events: none, so this element can never receive a pointer event
 // of its own: the listeners live on window and the element serves only as
 // the measuring stick for the canvas box. Listening is gated on a mounted
-// Scopes panel, so nothing is bound while the panel is closed, and the
+// Vectorscope panel, so nothing is bound while the panel is closed, and the
 // moves are coalesced to one store write per frame.
 
 import type { ReactElement } from "react";

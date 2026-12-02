@@ -69,22 +69,27 @@ describe("samplePixel", () => {
   };
 
   it("(0.5, 0.5) floors into the bottom-right pixel", () => {
-    expect(samplePixel(sample, { x: 0.5, y: 0.5 })).toEqual([100, 110, 120]);
+    expect(samplePixel(sample, { x: 0.5, y: 0.5 })).toEqual([100 / 255, 110 / 255, 120 / 255]);
   });
 
   it("(1, 1) clamps to the same bottom-right pixel", () => {
-    expect(samplePixel(sample, { x: 1, y: 1 })).toEqual([100, 110, 120]);
+    expect(samplePixel(sample, { x: 1, y: 1 })).toEqual([100 / 255, 110 / 255, 120 / 255]);
   });
 
   it("(0, 0) reads the top-left pixel", () => {
-    expect(samplePixel(sample, { x: 0, y: 0 })).toEqual([10, 20, 30]);
+    expect(samplePixel(sample, { x: 0, y: 0 })).toEqual([10 / 255, 20 / 255, 30 / 255]);
+  });
+
+  it("reads the unclamped floats when the sample carries them", () => {
+    const floats = new Float32Array([0.25, 1.5, -0.125, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    expect(samplePixel({ ...sample, floats }, { x: 0, y: 0 })).toEqual([0.25, 1.5, -0.125]);
   });
 });
 
 describe("vectorReadout", () => {
   it("matches MODELS.ycbcr.readout for pure red, at the gamut's own unit", () => {
     const unit = gamutOutline(MODELS.ycbcr).unit;
-    const result = vectorReadout(MODELS.ycbcr, [255, 0, 0], unit);
+    const result = vectorReadout(MODELS.ycbcr, [1, 0, 0], unit);
     expect(result.text).toBe("Cb \u22120.11  Cr 0.50 \u00b7 103\u00b0  86 %");
   });
 });
@@ -104,10 +109,14 @@ describe("cursorReadout", () => {
 
 describe("waveReadout", () => {
   it("luma: percent of encoded Rec. 709 luma", () => {
-    expect(waveReadout("luma", [140, 140, 140])).toBe("Y 55 %");
+    expect(waveReadout("luma", [140 / 255, 140 / 255, 140 / 255])).toBe("Y 55 %");
   });
 
   it("rgb: percent per channel, two spaces between pairs, one before %", () => {
-    expect(waveReadout("rgb", [158, 122, 102])).toBe("R 62  G 48  B 40 %");
+    expect(waveReadout("rgb", [158 / 255, 122 / 255, 102 / 255])).toBe("R 62  G 48  B 40 %");
+  });
+
+  it("prints over-range levels as they are", () => {
+    expect(waveReadout("rgb", [1.2, 0.5, -0.04])).toBe("R 120  G 50  B −4 %");
   });
 });

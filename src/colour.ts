@@ -128,8 +128,10 @@ export function angleDeg(x: number, y: number): number {
 
 const MINUS_SIGN = "−";
 
+/** A value that rounds to zero prints unsigned: "−0.00" reads as a real negative. */
 function withMinusSign(digits: string): string {
-  return digits.startsWith("-") ? MINUS_SIGN + digits.slice(1) : digits;
+  if (!digits.startsWith("-")) return digits;
+  return Number(digits) === 0 ? digits.slice(1) : MINUS_SIGN + digits.slice(1);
 }
 
 function fixed(n: number, digits: number): string {
@@ -140,9 +142,21 @@ function rounded(n: number): string {
   return withMinusSign(String(Math.round(n)));
 }
 
-/** Math.round(angleDeg(x, y)), normalized so a rounded 360 prints as 0. */
-function angleLabel(x: number, y: number): string {
-  return String(Math.round(angleDeg(x, y)) % FULL_TURN_DEG);
+const NO_HUE = "—";
+
+/**
+ * Math.round(angleDeg(x, y)) with its degree sign, normalized so a rounded 360
+ * prints as 0. A pixel whose printed distance from neutral (the percent, or
+ * the chroma) reads zero has only rounding noise for a direction, so it
+ * prints a dash instead, and a distance that reads above zero keeps its angle.
+ */
+function hueLabel(x: number, y: number, neutral: boolean): string {
+  if (neutral) return NO_HUE;
+  return `${Math.round(angleDeg(x, y)) % FULL_TURN_DEG}°`;
+}
+
+function printsZero(digits: string): boolean {
+  return Number(digits) === 0;
 }
 
 function percentLabel(t: number): string {
@@ -159,6 +173,8 @@ export interface ColourModel {
   axes: readonly [string, string];
   /** Neutral (grey) samples project to the origin. */
   project(r8: number, g8: number, b8: number): [number, number];
+  /** The same plane from encoded floats (1 = 255), unclamped, so values between 8-bit codes keep their place. */
+  projectEncoded(r: number, g: number, b: number): [number, number];
   /** t = radius / unit radius (0..1+). */
   readout(x: number, y: number, t: number): string;
 }
@@ -166,40 +182,61 @@ export interface ColourModel {
 const YCBCR_CB_DIVISOR = 1.8556;
 const YCBCR_CR_DIVISOR = 1.5748;
 
-function projectYCbCr(r8: number, g8: number, b8: number): [number, number] {
-  const rp = r8 / 255;
-  const gp = g8 / 255;
-  const bp = b8 / 255;
+function projectYCbCrEncoded(rp: number, gp: number, bp: number): [number, number] {
   const yp = rec709Luma(rp, gp, bp);
   return [(bp - yp) / YCBCR_CB_DIVISOR, (rp - yp) / YCBCR_CR_DIVISOR];
 }
 
+function projectYCbCr(r8: number, g8: number, b8: number): [number, number] {
+  return projectYCbCrEncoded(r8 / 255, g8 / 255, b8 / 255);
+}
+
 function readoutYCbCr(x: number, y: number, t: number): string {
-  return `Cb ${fixed(x, 2)}  Cr ${fixed(y, 2)} · ${angleLabel(x, y)}°  ${percentLabel(t)} %`;
+  const percent = percentLabel(t);
+  return `Cb ${fixed(x, 2)}  Cr ${fixed(y, 2)} · ${hueLabel(x, y, printsZero(percent))}  ${percent} %`;
+}
+
+/** Black, and the out-of-range light a negative float can sum to, have no chromaticity: they sit at the white point. */
+function uvFromLinear(r: number, g: number, b: number): [number, number] {
+  const [x, y, z] = linearToXyz(r, g, b);
+  const d = x + 15 * y + 3 * z;
+  if (d <= 0) return [0, 0];
+  return [(4 * x) / d - D65_UV[0], (9 * y) / d - D65_UV[1]];
 }
 
 function projectUv(r8: number, g8: number, b8: number): [number, number] {
-  const [x, y, z] = linearToXyz(DECODE[r8], DECODE[g8], DECODE[b8]);
-  const d = x + 15 * y + 3 * z;
-  if (d === 0) return [0, 0];
-  return [(4 * x) / d - D65_UV[0], (9 * y) / d - D65_UV[1]];
+  return uvFromLinear(DECODE[r8], DECODE[g8], DECODE[b8]);
+}
+
+function projectUvEncoded(r: number, g: number, b: number): [number, number] {
+  return uvFromLinear(srgbToLinear(r), srgbToLinear(g), srgbToLinear(b));
 }
 
 function readoutUv(x: number, y: number, t: number): string {
   const uPrime = x + D65_UV[0];
   const vPrime = y + D65_UV[1];
-  return `u′ ${fixed(uPrime, 3)}  v′ ${fixed(vPrime, 3)} · ${angleLabel(x, y)}°  ${percentLabel(t)} %`;
+  const percent = percentLabel(t);
+  return `u′ ${fixed(uPrime, 3)}  v′ ${fixed(vPrime, 3)} · ${hueLabel(x, y, printsZero(percent))}  ${percent} %`;
+}
+
+function labFromLinear(r: number, g: number, b: number): [number, number] {
+  const [x, y, z] = linearToXyz(r, g, b);
+  const [, a, bb] = xyzToLab(x, y, z);
+  return [a, bb];
 }
 
 function projectLab(r8: number, g8: number, b8: number): [number, number] {
-  const [x, y, z] = linearToXyz(DECODE[r8], DECODE[g8], DECODE[b8]);
-  const [, a, b] = xyzToLab(x, y, z);
-  return [a, b];
+  return labFromLinear(DECODE[r8], DECODE[g8], DECODE[b8]);
+}
+
+function projectLabEncoded(r: number, g: number, b: number): [number, number] {
+  return labFromLinear(srgbToLinear(r), srgbToLinear(g), srgbToLinear(b));
 }
 
 function readoutLab(x: number, y: number, _t: number): string {
   const chroma = Math.hypot(x, y);
-  return `a ${rounded(x)}  b ${rounded(y)} · C ${rounded(chroma)}  h ${angleLabel(x, y)}°`;
+  const c = rounded(chroma);
+  return `a ${rounded(x)}  b ${rounded(y)} · C ${c}  h ${hueLabel(x, y, printsZero(c))}`;
 }
 
 function projectOklab(r8: number, g8: number, b8: number): [number, number] {
@@ -207,9 +244,15 @@ function projectOklab(r8: number, g8: number, b8: number): [number, number] {
   return [a, b];
 }
 
+function projectOklabEncoded(r: number, g: number, b: number): [number, number] {
+  const [, a, bb] = linearToOklab(srgbToLinear(r), srgbToLinear(g), srgbToLinear(b));
+  return [a, bb];
+}
+
 function readoutOklab(x: number, y: number, _t: number): string {
   const chroma = Math.hypot(x, y);
-  return `a ${fixed(x, 2)}  b ${fixed(y, 2)} · C ${fixed(chroma, 2)}  h ${angleLabel(x, y)}°`;
+  const c = fixed(chroma, 2);
+  return `a ${fixed(x, 2)}  b ${fixed(y, 2)} · C ${c}  h ${hueLabel(x, y, printsZero(c))}`;
 }
 
 export const MODELS: Readonly<Record<ModelId, ColourModel>> = {
@@ -218,6 +261,7 @@ export const MODELS: Readonly<Record<ModelId, ColourModel>> = {
     label: "YCbCr (Rec. 709)",
     axes: ["Cb", "Cr"],
     project: projectYCbCr,
+    projectEncoded: projectYCbCrEncoded,
     readout: readoutYCbCr,
   },
   uv: {
@@ -225,6 +269,7 @@ export const MODELS: Readonly<Record<ModelId, ColourModel>> = {
     label: "CIE u′v′",
     axes: ["u′", "v′"],
     project: projectUv,
+    projectEncoded: projectUvEncoded,
     readout: readoutUv,
   },
   lab: {
@@ -232,6 +277,7 @@ export const MODELS: Readonly<Record<ModelId, ColourModel>> = {
     label: "CIELAB",
     axes: ["a", "b"],
     project: projectLab,
+    projectEncoded: projectLabEncoded,
     readout: readoutLab,
   },
   oklab: {
@@ -239,6 +285,7 @@ export const MODELS: Readonly<Record<ModelId, ColourModel>> = {
     label: "Oklab",
     axes: ["a", "b"],
     project: projectOklab,
+    projectEncoded: projectOklabEncoded,
     readout: readoutOklab,
   },
 };

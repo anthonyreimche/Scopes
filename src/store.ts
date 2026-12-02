@@ -1,5 +1,5 @@
 // Vectorscope session store: the sample capture.ts last published, the hover
-// UV the overlay last placed, and how many Scopes panels are mounted. This
+// UV the overlay last placed, and how many Vectorscope panels are mounted. This
 // is ephemeral view state, not a preference — it is never persisted, and
 // deactivate() clears it. The hover overlay attaches its window listeners
 // only while panels > 0, tracked by the panel's mount/unmount pair.

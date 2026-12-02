@@ -1,13 +1,14 @@
 // The waveform and RGB parade drawing pass over a plain frame the view
 // assembles: level lines, one cached layer per traced channel, then the
-// hover column. Canvas strokes cannot resolve CSS variables, so every
+// hover column, with its readout in the band below the plot. Canvas strokes cannot resolve CSS variables, so every
 // colour comes from the palette the view derived from the canvas's own
 // background — and that background also decides the blend: overlapping
 // channel layers only read as brighter where they add into darkness, so
 // "lighter" is a dark-theme-only composite.
 
+import { READOUT_PX, fontPx, readoutBand } from "./canvas-text";
 import type { Sample } from "./colour";
-import { luma8 } from "./colour";
+import { rec709Luma } from "./colour";
 import type { Palette, Rgb8 } from "./density";
 import { samplePixel, waveReadout } from "./hover";
 import type { Prefs } from "./prefs";
@@ -20,6 +21,7 @@ export const LEVEL_GUTTER = 22;
 
 export interface WaveFrame {
   width: number;
+  /** The plot's height; the readout band sits below it. */
   height: number;
   prefs: Prefs;
   sample: Sample | null;
@@ -30,6 +32,8 @@ export interface WaveFrame {
   dark: boolean;
   /** The resolved --font-mono family, for ctx.font. */
   mono: string;
+  /** Core's small-text size over its default, for every size drawn here. */
+  textScale: number;
 }
 
 export interface WavePlot {
@@ -54,7 +58,6 @@ export function wavePlot(width: number, height: number, scope: ScopeType): WaveP
   };
 }
 
-const BYTE_MAX = 255;
 const PERCENT_SCALE = 100;
 const HAIRLINE = 1;
 
@@ -68,8 +71,6 @@ const LEVEL_LABEL_INSET = 4;
 const DOT_PX = 3;
 const TAU = Math.PI * 2;
 
-const READOUT_PX = 10;
-const READOUT_INSET = 6;
 
 function rgbCss(colour: Rgb8): string {
   return `rgb(${colour[0]}, ${colour[1]}, ${colour[2]})`;
@@ -85,7 +86,7 @@ function laneX(plot: WavePlot, lane: Lane, column: number): number {
   return plot.x0 + lane.x0 + column * lane.width;
 }
 
-function drawLevels(ctx: CanvasRenderingContext2D, plot: WavePlot, ink: string, mono: string): void {
+function drawLevels(ctx: CanvasRenderingContext2D, plot: WavePlot, ink: string, font: string): void {
   ctx.save();
   ctx.strokeStyle = ink;
   ctx.lineWidth = HAIRLINE;
@@ -100,7 +101,7 @@ function drawLevels(ctx: CanvasRenderingContext2D, plot: WavePlot, ink: string, 
 
   ctx.globalAlpha = LABEL_ALPHA;
   ctx.fillStyle = ink;
-  ctx.font = `${LEVEL_LABEL_PX}px ${mono}`;
+  ctx.font = font;
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
   for (const level of LEVEL_LINES) {
@@ -133,11 +134,11 @@ interface Dot {
 
 function hoverDots(plot: WavePlot, prefs: Prefs, rgb: [number, number, number], ink: string): Dot[] {
   if (effectiveTrace(prefs) === "luma") {
-    return [{ lane: laneFor(plot, prefs.scope, 0), level: luma8(rgb[0], rgb[1], rgb[2]), colour: ink }];
+    return [{ lane: laneFor(plot, prefs.scope, 0), level: rec709Luma(rgb[0], rgb[1], rgb[2]), colour: ink }];
   }
   return CHANNEL_COLOURS.map((colour, channel) => ({
     lane: laneFor(plot, prefs.scope, channel),
-    level: rgb[channel] / BYTE_MAX,
+    level: rgb[channel],
     colour: rgbCss(colour),
   }));
 }
@@ -167,11 +168,13 @@ function drawHover(ctx: CanvasRenderingContext2D, plot: WavePlot, frame: WaveFra
     ctx.fill();
   }
 
+  // In the band under the plot, aligned with it: the gutter's level labels and the 0 % line stay clear.
   ctx.fillStyle = ink;
-  ctx.font = `${READOUT_PX}px ${frame.mono}`;
+  ctx.font = `${fontPx(READOUT_PX, frame.textScale)}px ${frame.mono}`;
   ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillText(waveReadout(effectiveTrace(frame.prefs), rgb), READOUT_INSET, frame.height - READOUT_INSET);
+  ctx.textBaseline = "middle";
+  const text = waveReadout(effectiveTrace(frame.prefs), rgb);
+  ctx.fillText(text, plot.x0, frame.height + readoutBand(frame.textScale) / 2, frame.width - plot.x0);
   ctx.restore();
 }
 
@@ -180,7 +183,7 @@ export function drawWaveform(ctx: CanvasRenderingContext2D, frame: WaveFrame): v
   if (plot.width <= 0 || plot.height <= 0) return;
 
   const ink = rgbCss(frame.palette.ink);
-  if (frame.prefs.showLevels) drawLevels(ctx, plot, ink, frame.mono);
+  if (frame.prefs.showLevels) drawLevels(ctx, plot, ink, `${fontPx(LEVEL_LABEL_PX, frame.textScale)}px ${frame.mono}`);
   drawLayers(ctx, plot, frame);
   drawHover(ctx, plot, frame, ink);
 }

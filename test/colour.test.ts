@@ -171,3 +171,82 @@ describe("angleDeg", () => {
     expect(angleDeg(0, -1)).toBe(270);
   });
 });
+
+describe("readout formatting — no negative zero", () => {
+  it("prints a near-neutral value that rounds to zero without a sign", () => {
+    expect(MODELS.ycbcr.readout(0.004, -0.004, 0.01)).toBe("Cb 0.00  Cr 0.00 \u00b7 315\u00b0  1 %");
+    expect(MODELS.oklab.readout(-0.001, -0.002, 0)).toBe("a 0.00  b 0.00 \u00b7 C 0.00  h \u2014");
+  });
+
+  it("keeps the minus sign on a value that does not round to zero", () => {
+    expect(MODELS.ycbcr.readout(-0.006, 0, 0)).toContain("Cb \u22120.01");
+  });
+});
+
+// A grey pixel's angle is the direction of its rounding noise: it changed from
+// pixel to pixel across a grey sky ("Cb 0.00  Cr 0.00 · 333°  0 %").
+describe("readout formatting — no hue for a neutral", () => {
+  it("prints a dash for the angle when the printed values put the pixel on neutral", () => {
+    expect(MODELS.ycbcr.readout(0.002, -0.003, 0)).toBe("Cb 0.00  Cr 0.00 \u00b7 \u2014  0 %");
+    expect(MODELS.uv.readout(0.0003, -0.0004, 0)).toBe(
+      `u\u2032 ${D65_UV[0].toFixed(3)}  v\u2032 ${D65_UV[1].toFixed(3)} \u00b7 \u2014  0 %`,
+    );
+    expect(MODELS.lab.readout(0.2, -0.3, 0)).toBe("a 0  b 0 \u00b7 C 0  h \u2014");
+    expect(MODELS.oklab.readout(0.004, 0.001, 0)).toBe("a 0.00  b 0.00 \u00b7 C 0.00  h \u2014");
+  });
+
+  // A grey chart patch read "u′ 0.197  v′ 0.468 · 192°  0 %" in CIE u′v′, and
+  // "Cb 0.00  Cr 0.00 · —  1 %" in YCbCr put a dash beside a real distance.
+  // The printed distance from neutral decides: the percent where one is
+  // printed, as the chroma does in CIELAB and Oklab.
+  it("prints a dash exactly when the printed distance from neutral reads zero", () => {
+    const greyU = 0.197 - D65_UV[0];
+    const greyV = 0.468 - D65_UV[1];
+    expect(MODELS.uv.readout(greyU, greyV, 0.004)).toBe("u\u2032 0.197  v\u2032 0.468 \u00b7 \u2014  0 %");
+    expect(MODELS.uv.readout(greyU, greyV, 0.006)).toBe(
+      `u\u2032 0.197  v\u2032 0.468 \u00b7 ${Math.round(angleDeg(greyU, greyV))}\u00b0  1 %`,
+    );
+    expect(MODELS.ycbcr.readout(0.003, 0.003, 0.004)).toBe("Cb 0.00  Cr 0.00 \u00b7 \u2014  0 %");
+    expect(MODELS.ycbcr.readout(0.003, 0.003, 0.006)).toBe("Cb 0.00  Cr 0.00 \u00b7 45\u00b0  1 %");
+  });
+
+  it("keeps the angle once the printed values move off neutral", () => {
+    expect(MODELS.ycbcr.readout(-0.006, 0, 0.01)).toBe("Cb \u22120.01  Cr 0.00 \u00b7 180\u00b0  1 %");
+    expect(MODELS.uv.readout(0, 0.0006, 0.01)).toContain("\u00b7 90\u00b0  1 %");
+    expect(MODELS.lab.readout(0, -0.6, 0)).toBe("a 0  b \u22121 \u00b7 C 1  h 270\u00b0");
+    expect(MODELS.oklab.readout(0.006, 0, 0)).toBe("a 0.01  b 0.00 \u00b7 C 0.01  h 0\u00b0");
+    expect(MODELS.lab.readout(0.3, -0.4, 0)).toBe("a 0  b 0 \u00b7 C 1  h 307\u00b0");
+  });
+});
+
+describe("projectEncoded", () => {
+  const BYTES: Array<[number, number, number]> = [
+    [255, 0, 0],
+    [12, 200, 90],
+    [128, 128, 128],
+    [3, 7, 250],
+  ];
+
+  it.each(MODEL_ORDER)("%s: agrees with project() on 8-bit values", (id) => {
+    const model = MODELS[id];
+    for (const [r, g, b] of BYTES) {
+      const [bx, by] = model.project(r, g, b);
+      const [fx, fy] = model.projectEncoded(r / 255, g / 255, b / 255);
+      close(fx, bx, 1e-4 * Math.max(1, Math.abs(bx)));
+      close(fy, by, 1e-4 * Math.max(1, Math.abs(by)));
+    }
+  });
+
+  it.each(MODEL_ORDER)("%s: resolves values between 8-bit codes", (id) => {
+    const model = MODELS[id];
+    const [ax] = model.projectEncoded(0.5, 0.3, 0.2);
+    const [bx] = model.projectEncoded(0.5 + 0.3 / 255, 0.3, 0.2);
+    expect(bx).not.toBe(ax);
+  });
+
+  it.each(MODEL_ORDER)("%s: keeps over-range values finite", (id) => {
+    const [x, y] = MODELS[id].projectEncoded(1.4, -0.05, 0.2);
+    expect(Number.isFinite(x)).toBe(true);
+    expect(Number.isFinite(y)).toBe(true);
+  });
+});

@@ -1,12 +1,13 @@
-// The Scopes canvas: sizing, subscriptions, the trace cache and pointer
+// The scope canvas: sizing, subscriptions, the trace cache and pointer
 // handling, with the drawing itself delegated to draw-vector/draw-wave.
 //
-// Ink cannot come from CSS: canvas strokes and ctx.font never resolve
-// var(), so the palette is derived from the canvas's own resolved
-// background colour and the mono family is read off the document element
-// once per draw. Both are re-read whenever the theme store changes or the
-// document element's style or class does, which is how overrides such as
-// high contrast recolour the surface without changing the active theme.
+// Canvas strokes and ctx.font never resolve var(), so the canvas carries
+// the theme's surface and primary text colour as its own background and
+// color, and the palette is read back from their resolved values; the mono
+// family and the text scale are read off the document element. All of it
+// is re-read whenever the theme store changes or the document element's
+// style or class does, which is how overrides such as high contrast or
+// Larger text reach the canvas without changing the active theme.
 //
 // Rebuilding a trace costs a pass over every sampled pixel, so one painted
 // layer per channel is cached against a key covering everything that can
@@ -14,10 +15,11 @@
 // grid size and the ink direction.
 
 import type { PointerEvent as ReactPointerEvent, ReactElement, RefObject } from "react";
+import { readoutBand, textScale } from "./canvas-text";
 import type { ColourModel, ModelId, Sample } from "./colour";
 import { MODELS } from "./colour";
-import type { Palette } from "./density";
-import { accumulate, gridSize, paintDensity } from "./density";
+import type { Palette, Rgb8 } from "./density";
+import { accumulate, gridSize, mix, paintDensity } from "./density";
 import { discGeometry, discMapping, drawVectorscope } from "./draw-vector";
 import { drawWaveform, wavePlot } from "./draw-wave";
 import { gamutOutline, hueLut } from "./graticule";
@@ -64,11 +66,31 @@ export function paletteForBackground(r: number, g: number, b: number): PaletteCh
 
 const RGB_CHANNELS = /rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/;
 
-/** The ink for a canvas, from its resolved background; anything unreadable counts as dark. */
+function parseRgb(css: string | undefined): Rgb8 | null {
+  const match = RGB_CHANNELS.exec(css ?? "");
+  return match === null ? null : [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+/** How far the neutral core of a colourized trace sits from the ink toward the surface. */
+const NEUTRAL_TOWARD_SURFACE = 0.2;
+
+function rounded(colour: Rgb8): Rgb8 {
+  return [Math.round(colour[0]), Math.round(colour[1]), Math.round(colour[2])];
+}
+
+/** The theme's text colour as ink over its surface; without a readable text colour, the fixed greys. */
+export function paletteForTheme(ink: Rgb8, surface: Rgb8): PaletteChoice {
+  const { palette, dark } = paletteForBackground(surface[0], surface[1], surface[2]);
+  return { palette: { ink, neutral: rounded(mix(ink, surface, NEUTRAL_TOWARD_SURFACE)), lift: palette.lift }, dark };
+}
+
+/** The ink for a canvas, from its resolved color over its resolved background; an unreadable background counts as dark. */
 export function paletteFor(canvas: HTMLCanvasElement): PaletteChoice {
-  const match = RGB_CHANNELS.exec(getComputedStyle(canvas).backgroundColor);
-  if (match === null) return DARK_SURFACE;
-  return paletteForBackground(Number(match[1]), Number(match[2]), Number(match[3]));
+  const style = getComputedStyle(canvas);
+  const surface = parseRgb(style.backgroundColor);
+  if (surface === null) return DARK_SURFACE;
+  const ink = parseRgb(style.color);
+  return ink === null ? paletteForBackground(surface[0], surface[1], surface[2]) : paletteForTheme(ink, surface);
 }
 
 /** Calls onChange when the active theme switches or the document element's style or class changes; returns the cleanup. */
@@ -169,6 +191,16 @@ function waveLayers(sample: Sample, prefs: Prefs, palette: Palette, width: numbe
   return paintWave(grid, palette, prefs.intensity, prefs.colorize).map((rgba) => layerFrom(rgba, width, height));
 }
 
+/** The view's spare canvas for the label cut, sized to the disc's backing square; null when there is no disc. */
+function scratchFor(ref: RefObject<HTMLCanvasElement | null>, side: number): HTMLCanvasElement | null {
+  if (side <= 0) return null;
+  const canvas = ref.current ?? document.createElement("canvas");
+  ref.current = canvas;
+  if (canvas.width !== side) canvas.width = side;
+  if (canvas.height !== side) canvas.height = side;
+  return canvas;
+}
+
 // --- Component ---------------------------------------------------------------------
 
 const DEFAULT_WIDTH = 240;
@@ -186,15 +218,18 @@ export function ScopeView({ prefs }: { prefs: Prefs }): ReactElement {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const cacheRef = useRef<LayerCache | null>(null);
+  const scratchRef = useRef<HTMLCanvasElement | null>(null);
   const sampleRef = useRef<SampleIdentity>({ sample: null, id: 0 });
 
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [themeEpoch, setThemeEpoch] = useState(0);
+  const [scale, setScale] = useState(1);
   const [cursor, setCursor] = useState<[number, number] | null>(null);
 
   const sample = store()((s) => s.sample);
   const hoverUv = store()((s) => s.hoverUv);
-  const height = prefs.scope === "vector" ? width : waveHeight(width);
+  const plotHeight = prefs.scope === "vector" ? width : waveHeight(width);
+  const height = plotHeight + readoutBand(scale);
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -207,7 +242,13 @@ export function ScopeView({ prefs }: { prefs: Prefs }): ReactElement {
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => watchTheme(api().stores.useThemeStore, () => setThemeEpoch((epoch) => epoch + 1)), []);
+  useEffect(() => {
+    setScale(textScale());
+    return watchTheme(api().stores.useThemeStore, () => {
+      setThemeEpoch((epoch) => epoch + 1);
+      setScale(textScale());
+    });
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -237,11 +278,24 @@ export function ScopeView({ prefs }: { prefs: Prefs }): ReactElement {
               vectorLayers(sample, prefs, palette, hues, size),
             )[0]
           : null;
-      drawVectorscope(ctx, { width, prefs, sample, hoverUv, cursor, hues, density, palette, mono });
+      const scratch = density === null ? null : scratchFor(scratchRef, Math.round(disc.r * 2 * dpr));
+      drawVectorscope(ctx, {
+        width,
+        prefs,
+        sample,
+        hoverUv,
+        cursor,
+        hues,
+        density,
+        palette,
+        mono,
+        textScale: scale,
+        scratch,
+      });
       return;
     }
 
-    const plot = wavePlot(width, height, prefs.scope);
+    const plot = wavePlot(width, plotHeight, prefs.scope);
     const laneWidth = Math.round(plot.lanes[0].width * dpr);
     const laneHeight = Math.round(plot.height * dpr);
     const grid = sample === null ? null : waveGridSize(sample, laneWidth, laneHeight);
@@ -251,8 +305,8 @@ export function ScopeView({ prefs }: { prefs: Prefs }): ReactElement {
             waveLayers(sample, prefs, palette, grid.width, grid.height),
           )
         : [];
-    drawWaveform(ctx, { width, height, prefs, sample, hoverUv, layers, palette, dark, mono });
-  }, [sample, hoverUv, cursor, prefs, width, themeEpoch]);
+    drawWaveform(ctx, { width, height: plotHeight, prefs, sample, hoverUv, layers, palette, dark, mono, textScale: scale });
+  }, [sample, hoverUv, cursor, prefs, width, themeEpoch, scale]);
 
   // getBoundingClientRect and clientX arrive in the host's zoomed layout
   // units; clientWidth / box.width converts back, as hover.ts does for the
@@ -288,6 +342,7 @@ export function ScopeView({ prefs }: { prefs: Prefs }): ReactElement {
         display: "block",
         borderRadius: CANVAS_RADIUS,
         background: "var(--color-surface-0)",
+        color: "var(--color-text-primary)",
         touchAction: "none",
       },
     }),

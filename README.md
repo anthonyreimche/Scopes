@@ -80,6 +80,10 @@ vectorscope, not the waveform.
 
 All of this is global display state. None of it is part of a photo's edit.
 
+## Languages
+
+From 1.1.0, on Safelight 3.2.11 or newer, the panel and Preferences ▸ Vectorscope follow Safelight's language: English, French, German, Simplified Chinese and Traditional Chinese. The translations are in `locales/`, keyed by the English text. The colour models' names, the readouts' coordinates and the colour-bar letters are notation and stay as they are.
+
 ## How it samples
 
 After each settled render of the Develop view, and whenever the sample
@@ -111,15 +115,15 @@ Install from the Safelight **Extensions** window, or load this folder via
 Developer Tools ▸ Extensions during development. Build from source with
 `npm install && npm run build` (outputs `dist/index.js`); if npm's resolver
 fails on the peer set, use `npm install --legacy-peer-deps`. Needs Safelight
-2.5.4 or later.
+3.2.11 or later.
 
 ## Tests
 
 `npm test` runs the vitest suite in node: the colour transforms against
 reference values, the graticule geometry (bar angles, gamut outline, skin line,
 Planckian locus), density and waveform accumulation, the sampler's scheduling,
-the hover mapping, preference validation, the pure drawing helpers and the
-activation contract. Canvas drawing is verified in the app.
+the hover mapping, preference validation, the pure drawing helpers, the
+activation contract and the translations. Canvas drawing is verified in the app.
 
 ## Licence
 

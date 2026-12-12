@@ -207,10 +207,10 @@ const DEFAULT_WIDTH = 240;
 const CANVAS_RADIUS = 4;
 const HOVER_HINT = "Hover the image to place its pixel on the scope";
 
-const SCOPE_LABELS: Readonly<Record<Prefs["scope"], string>> = {
-  vector: "Vectorscope",
-  wave: "Waveform",
-  parade: "RGB parade",
+const CANVAS_LABELS: Readonly<Record<Prefs["scope"], string>> = {
+  vector: "Vectorscope of the open photo",
+  wave: "Waveform of the open photo",
+  parade: "RGB parade of the open photo",
 };
 
 export function ScopeView({ prefs }: { prefs: Prefs }): ReactElement {
@@ -220,6 +220,7 @@ export function ScopeView({ prefs }: { prefs: Prefs }): ReactElement {
   const cacheRef = useRef<LayerCache | null>(null);
   const scratchRef = useRef<HTMLCanvasElement | null>(null);
   const sampleRef = useRef<SampleIdentity>({ sample: null, id: 0 });
+  const t = api().i18n.useT();
 
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [themeEpoch, setThemeEpoch] = useState(0);
@@ -331,9 +332,9 @@ export function ScopeView({ prefs }: { prefs: Prefs }): ReactElement {
     { ref: wrapRef, style: { width: "100%" } },
     h("canvas", {
       ref: canvasRef,
-      title: HOVER_HINT,
+      title: t(HOVER_HINT),
       role: "img",
-      "aria-label": `${SCOPE_LABELS[prefs.scope]} of the open photo`,
+      "aria-label": t(CANVAS_LABELS[prefs.scope]),
       onPointerMove,
       onPointerLeave: () => setCursor(null),
       style: {

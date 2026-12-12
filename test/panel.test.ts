@@ -5,6 +5,7 @@ import { DEFAULT_PREFS } from "../src/prefs";
 import { initRuntime } from "../src/runtime";
 import type { SafelightAPI, StateCreator, StoreApi } from "../src/safelight";
 import { initStore } from "../src/store";
+import { englishI18n } from "./support/i18n-stub";
 
 interface Node {
   type: unknown;
@@ -75,6 +76,7 @@ function render(prefs: Partial<Prefs>): Node {
       set: () => {},
       onChange: () => () => {},
     },
+    i18n: englishI18n,
     stores: { create: createStaticStore },
   } as unknown as SafelightAPI);
   initStore();

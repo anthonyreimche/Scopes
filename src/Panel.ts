@@ -8,7 +8,8 @@
 // where it changes the trace. When a narrow dock or Larger text would clip
 // the segmented labels, the pickers take short labels and keep the full
 // names as tooltips. Mounting is what starts the frame sampler, and
-// unmounting is what stops it.
+// unmounting is what stops it. The label tables hold the English, which is
+// the key each label is translated under at render.
 
 import type { ReactElement, RefObject } from "react";
 import { retainSampler } from "./capture";
@@ -17,6 +18,7 @@ import { MODELS, MODEL_ORDER, RANGE_ORDER } from "./colour";
 import type { Scale, Zoom } from "./graticule";
 import type { Prefs } from "./prefs";
 import { SCALE_ORDER, SCOPE_ORDER, TRACE_ORDER, ZOOM_ORDER, effectiveTrace, setPref, usePrefs } from "./prefs";
+import type { Translate } from "./runtime";
 import { api, h } from "./runtime";
 import { ScopeView, watchTheme } from "./ScopeView";
 import { store } from "./store";
@@ -74,6 +76,7 @@ const RANGE_SHORT_LABELS: Readonly<Record<TonalRange, string>> = {
 };
 
 const RANGE_TITLE = "Isolate a tonal range, as the Colour Grading wheels split it";
+const NAMED_RANGE_TITLE = "{range}. Isolate a tonal range, as the Colour Grading wheels split it";
 const COLORIZE_TITLE = "Colour the trace by hue";
 
 /** The controls only ever emit a value they were handed, but re-finding it in the order list keeps the pref types honest without a cast. */
@@ -97,19 +100,19 @@ export interface PickerOption {
   title: string;
 }
 
-export function scopeOptions(compact: boolean): PickerOption[] {
+export function scopeOptions(compact: boolean, t: Translate = api().i18n.t): PickerOption[] {
   return SCOPE_ORDER.map((scope) => ({
     value: scope,
-    label: compact ? SCOPE_SHORT_LABELS[scope] : SCOPE_LABELS[scope],
-    title: SCOPE_LABELS[scope],
+    label: t(compact ? SCOPE_SHORT_LABELS[scope] : SCOPE_LABELS[scope]),
+    title: t(SCOPE_LABELS[scope]),
   }));
 }
 
-export function rangeOptions(compact: boolean): PickerOption[] {
+export function rangeOptions(compact: boolean, t: Translate = api().i18n.t): PickerOption[] {
   return RANGE_ORDER.map((range) => ({
     value: range,
-    label: compact ? RANGE_SHORT_LABELS[range] : RANGE_LABELS[range],
-    title: compact ? `${RANGE_LABELS[range]}. ${RANGE_TITLE}` : RANGE_TITLE,
+    label: t(compact ? RANGE_SHORT_LABELS[range] : RANGE_LABELS[range]),
+    title: compact ? t(NAMED_RANGE_TITLE, { range: t(RANGE_LABELS[range]) }) : t(RANGE_TITLE),
   }));
 }
 
@@ -124,12 +127,12 @@ export function nextFullWidth(need: number | null, available: number, scrollWidt
 }
 
 interface Fit {
-  epoch: number;
+  epoch: string;
   need: number | null;
 }
 
-/** Whether the segmented control in the returned wrapper takes its short labels; a new theme epoch (Larger text included) measures afresh. */
-function useCompactLabels(epoch: number): { ref: RefObject<HTMLDivElement | null>; compact: boolean } {
+/** Whether the segmented control in the returned wrapper takes its short labels; a new theme epoch (Larger text included) or language measures afresh. */
+function useCompactLabels(epoch: string): { ref: RefObject<HTMLDivElement | null>; compact: boolean } {
   const { useLayoutEffect, useRef, useState } = api().react;
   const ref = useRef<HTMLDivElement | null>(null);
   const [fit, setFit] = useState<Fit>({ epoch, need: null });
@@ -148,40 +151,40 @@ function useCompactLabels(epoch: number): { ref: RefObject<HTMLDivElement | null
 
 // --- Controls ----------------------------------------------------------------------
 
-function scopePicker(prefs: Prefs, compact: boolean): ReactElement {
+function scopePicker(prefs: Prefs, compact: boolean, t: Translate): ReactElement {
   const { SegmentedControl } = api().ui;
   return h(SegmentedControl, {
     size: "sm",
     value: prefs.scope,
-    options: scopeOptions(compact),
+    options: scopeOptions(compact, t),
     onChange: (value: string): void => apply(value, SCOPE_ORDER, (scope) => setPref("scope", scope)),
   });
 }
 
-function modelSelect(prefs: Prefs): ReactElement {
+function modelSelect(prefs: Prefs, t: Translate): ReactElement {
   const { Select } = api().ui;
   return h(Select, {
     value: prefs.model,
-    ariaLabel: "Colour model",
+    ariaLabel: t("Colour model"),
     title: MODELS[prefs.model].label,
     options: MODEL_ORDER.map((model) => ({ value: model, label: MODELS[model].label })),
     onChange: (value: string): void => apply(value, MODEL_ORDER, (model) => setPref("model", model)),
   });
 }
 
-function traceSelect(prefs: Prefs): ReactElement {
+function traceSelect(prefs: Prefs, t: Translate): ReactElement {
   const { Select } = api().ui;
   return h(Select, {
     value: prefs.trace,
-    ariaLabel: "Trace",
-    options: TRACE_ORDER.map((trace) => ({ value: trace, label: TRACE_LABELS[trace] })),
+    ariaLabel: t("Trace"),
+    options: TRACE_ORDER.map((trace) => ({ value: trace, label: t(TRACE_LABELS[trace]) })),
     onChange: (value: string): void => apply(value, TRACE_ORDER, (trace) => setPref("trace", trace)),
   });
 }
 
-function scopeSelect(prefs: Prefs): ReactElement | null {
-  if (prefs.scope === "vector") return modelSelect(prefs);
-  if (prefs.scope === "wave") return traceSelect(prefs);
+function scopeSelect(prefs: Prefs, t: Translate): ReactElement | null {
+  if (prefs.scope === "vector") return modelSelect(prefs, t);
+  if (prefs.scope === "wave") return traceSelect(prefs, t);
   return null;
 }
 
@@ -196,19 +199,19 @@ function colourizeApplies(prefs: Prefs): boolean {
  * column still lets a long model name truncate in a narrow dock. Size md
  * carries the Select's type size.
  */
-function selectorRow(prefs: Prefs): ReactElement | null {
+function selectorRow(prefs: Prefs, t: Translate): ReactElement | null {
   const { Button, Row } = api().ui;
-  const selector = scopeSelect(prefs);
+  const selector = scopeSelect(prefs, t);
   const colourize = colourizeApplies(prefs)
     ? h(
         Button,
         {
           size: "md",
           active: prefs.colorize,
-          title: COLORIZE_TITLE,
+          title: t(COLORIZE_TITLE),
           onClick: (): void => setPref("colorize", !prefs.colorize),
         },
-        "Colourize",
+        t("Colourize"),
       )
     : null;
   if (selector === null && colourize === null) return null;
@@ -221,7 +224,7 @@ function selectorRow(prefs: Prefs): ReactElement | null {
 }
 
 /** Each control grows by its option count, so the row spans the panel and every segment is the same width. */
-function scaleRow(prefs: Prefs): ReactElement {
+function scaleRow(prefs: Prefs, t: Translate): ReactElement {
   const { Row, SegmentedControl } = api().ui;
   return h(
     Row,
@@ -232,7 +235,7 @@ function scaleRow(prefs: Prefs): ReactElement {
       h(SegmentedControl, {
         size: "sm",
         value: prefs.scale,
-        options: SCALE_ORDER.map((scale) => ({ value: scale, label: SCALE_LABELS[scale], title: SCALE_TITLES[scale] })),
+        options: SCALE_ORDER.map((scale) => ({ value: scale, label: t(SCALE_LABELS[scale]), title: t(SCALE_TITLES[scale]) })),
         onChange: (value: string): void => apply(value, SCALE_ORDER, (scale) => setPref("scale", scale)),
       }),
     ),
@@ -249,12 +252,12 @@ function scaleRow(prefs: Prefs): ReactElement {
   );
 }
 
-function rangePicker(prefs: Prefs, compact: boolean): ReactElement {
+function rangePicker(prefs: Prefs, compact: boolean, t: Translate): ReactElement {
   const { SegmentedControl } = api().ui;
   return h(SegmentedControl, {
     size: "sm",
     value: prefs.range,
-    options: rangeOptions(compact),
+    options: rangeOptions(compact, t),
     onChange: (value: string): void => apply(value, RANGE_ORDER, (range) => setPref("range", range)),
   });
 }
@@ -262,12 +265,14 @@ function rangePicker(prefs: Prefs, compact: boolean): ReactElement {
 export function ScopesPanel(): ReactElement {
   const { useEffect, useRef, useState } = api().react;
   const prefs = usePrefs();
+  const t = api().i18n.useT();
+  const language = api().i18n.useLanguage();
   const { Stack } = api().ui;
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [, setWidth] = useState(0);
   const [epoch, setEpoch] = useState(0);
-  const scopeFit = useCompactLabels(epoch);
-  const rangeFit = useCompactLabels(epoch);
+  const scopeFit = useCompactLabels(`${epoch}|${language}`);
+  const rangeFit = useCompactLabels(`${epoch}|${language}`);
 
   useEffect(() => {
     const releaseSampler = retainSampler();
@@ -297,11 +302,11 @@ export function ScopesPanel(): ReactElement {
     h(
       Stack,
       { gap: GAP, style: { padding: PADDING, userSelect: "text" } },
-      h("div", { ref: scopeFit.ref }, scopePicker(prefs, scopeFit.compact)),
+      h("div", { ref: scopeFit.ref }, scopePicker(prefs, scopeFit.compact, t)),
       h(ScopeView, { prefs }),
-      selectorRow(prefs),
-      vector ? scaleRow(prefs) : null,
-      vector ? h("div", { ref: rangeFit.ref }, rangePicker(prefs, rangeFit.compact)) : null,
+      selectorRow(prefs, t),
+      vector ? scaleRow(prefs, t) : null,
+      vector ? h("div", { ref: rangeFit.ref }, rangePicker(prefs, rangeFit.compact, t)) : null,
     ),
   );
 }
